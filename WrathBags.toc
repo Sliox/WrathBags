@@ -1,0 +1,40 @@
+## Interface: 30300
+## Title: WrathBags
+## Notes: Bolsas unificadas para WotLK 3.3.5a (port de la idea de Baganator/Syndicator, escrito desde cero).
+## Author: barrionuevo
+## Version: 0.1.0
+## SavedVariables: WRATHBAGS_CONFIG, WRATHBAGS_DATA
+## SavedVariablesPerCharacter: WRATHBAGS_CHAR
+
+# --- Core ---
+Core\Namespace.lua
+Core\Util.lua
+Core\Constants.lua
+Core\EventBus.lua
+Core\Config.lua
+
+# --- Cache (backend de inventario, estilo Syndicator) ---
+Cache\Scan.lua
+Tracking\Tooltips.lua
+Tracking\GuildBank.lua
+Tracking\Mail.lua
+Tracking\Currencies.lua
+
+# --- Lógica de inventario ---
+Categories\Engine.lua
+Search\Query.lua
+Sorting\Sort.lua
+Vendor\Junk.lua
+Bank\Transfer.lua
+
+# --- UI ---
+UI\ItemButton.lua
+UI\BagView.lua
+UI\Editor.lua
+UI\Options.lua
+UI\Currency.lua
+UI\SearchAll.lua
+
+# --- Arranque ---
+Core\SlashCmd.lua
+Core\Init.lua

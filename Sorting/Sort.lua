@@ -26,7 +26,7 @@ local queue = {}        -- scopes pendientes tras el actual
 local function familyGeneralBags(ids)
   local list = {}
   for _, bag in ipairs(ids) do
-    if (GetContainerNumSlots(bag) or 0) > 0 then
+    if Cache.ContainerSize(bag) > 0 then
       if bag == Const.BACKPACK or bag == Const.BANK_CONTAINER then
         tinsert(list, bag)
       else
@@ -44,9 +44,9 @@ end
 local function readSlots()
   local out = {}
   for _, bag in ipairs(activeBags) do
-    local n = GetContainerNumSlots(bag) or 0
+    local n = Cache.ContainerSize(bag)
     for s = 1, n do
-      local link = GetContainerItemLink(bag, s)
+      local link = Cache.ContainerItemLink(bag, s)
       if link then
         local _, count, locked = GetContainerItemInfo(bag, s)
         local name, _, quality, _, _, class, subclass, stack = GetItemInfo(link)

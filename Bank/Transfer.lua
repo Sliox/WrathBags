@@ -35,7 +35,7 @@ end
 local function bankBags()
   local list = {}
   for _, bag in ipairs(Const.BANK_BAG_IDS) do
-    if (GetContainerNumSlots(bag) or 0) > 0 then
+    if Cache.ContainerSize(bag) > 0 then
       if bag == Const.BANK_CONTAINER then
         list[#list + 1] = bag
       else
@@ -51,8 +51,8 @@ end
 local function bankItemIds()
   local ids = {}
   for _, bag in ipairs(bankBags()) do
-    for s = 1, GetContainerNumSlots(bag) or 0 do
-      local link = GetContainerItemLink(bag, s)
+    for s = 1, Cache.ContainerSize(bag) do
+      local link = Cache.ContainerItemLink(bag, s)
       if link then ids[tonumber(link:match("item:(%d+)"))] = true end
     end
   end
@@ -64,8 +64,8 @@ end
 local function bankTargetFor(id, stack)
   local firstFree
   for _, bag in ipairs(bankBags()) do
-    for s = 1, GetContainerNumSlots(bag) or 0 do
-      local link = GetContainerItemLink(bag, s)
+    for s = 1, Cache.ContainerSize(bag) do
+      local link = Cache.ContainerItemLink(bag, s)
       if not link then
         if not firstFree then firstFree = { bag = bag, slot = s } end
       elseif id and tonumber(link:match("item:(%d+)")) == id then
@@ -90,7 +90,7 @@ local function step_impl()
 
   for _, bag in ipairs(sourceBags()) do
     for s = 1, GetContainerNumSlots(bag) or 0 do
-      local link = GetContainerItemLink(bag, s)
+      local link = Cache.ContainerItemLink(bag, s)
       if link then
         local _, _, locked = GetContainerItemInfo(bag, s)
         local id = tonumber(link:match("item:(%d+)"))

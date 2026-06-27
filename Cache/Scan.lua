@@ -7,17 +7,64 @@ local _, ns = ...
 local Cache = ns.Cache
 local Const = ns.Const
 local Events = ns.Events
+local Util = ns.Util
 
 -- Modelo en vivo del personaje actual.
 -- live[bagID] = { size = n, slots = { [slot] = item|false } }
 Cache.live = {}
 Cache.bankOpen = false
 
+local function isBankBag(bag)
+  for _, b in ipairs(Const.BANK_BAG_IDS) do
+    if b == bag then return true end
+  end
+  return false
+end
+
+function Cache.ContainerSize(bag)
+  local size = GetContainerNumSlots(bag) or 0
+  if size == 0 and Cache.bankOpen and bag == Const.BANK_CONTAINER then
+    return _G.NUM_BANKGENERIC_SLOTS or 28
+  end
+  return size
+end
+
+local function bankInventorySlot(slot)
+  return slot + (_G.BANK_CONTAINER_INVENTORY_OFFSET or 39)
+end
+
+function Cache.ContainerItemLink(bag, slot)
+  local link = GetContainerItemLink(bag, slot)
+  if not link and Cache.bankOpen and bag == Const.BANK_CONTAINER then
+    link = GetInventoryItemLink("player", bankInventorySlot(slot))
+  end
+  return link
+end
+
+function Cache.EmptyBankModel()
+  local slots = {}
+  for slot = 1, (_G.NUM_BANKGENERIC_SLOTS or 28) do
+    slots[slot] = false
+  end
+  return {
+    [Const.BANK_CONTAINER] = {
+      size = _G.NUM_BANKGENERIC_SLOTS or 28,
+      slots = slots,
+    },
+  }
+end
+
 -- item = { link, id, count, quality, icon, name }
 local function readSlot(bag, slot)
-  local link = GetContainerItemLink(bag, slot)
+  local isBankContainer = Cache.bankOpen and bag == Const.BANK_CONTAINER
+  local link = Cache.ContainerItemLink(bag, slot)
   if not link then return false end
   local icon, count, _, quality = GetContainerItemInfo(bag, slot)
+  if isBankContainer and not icon then
+    local inv = bankInventorySlot(slot)
+    icon = _G.GetInventoryItemTexture and _G.GetInventoryItemTexture("player", inv)
+    count = _G.GetInventoryItemCount and _G.GetInventoryItemCount("player", inv)
+  end
   local name, _, q2 = GetItemInfo(link)
   local id = tonumber(link:match("item:(%d+)"))
   return {
@@ -32,7 +79,7 @@ end
 
 -- Escanea un único contenedor. Devuelve true si tenía ranuras.
 function Cache.ScanBag(bag)
-  local size = GetContainerNumSlots(bag) or 0
+  local size = Cache.ContainerSize(bag)
   if size == 0 then
     Cache.live[bag] = nil
     return false
@@ -113,13 +160,23 @@ function Cache.Persist()
   WRATHBAGS_DATA[realm] = WRATHBAGS_DATA[realm] or {}
 
   local bags = {}
-  for bag, data in pairs(Cache.live) do
-    local entries = {}
-    for slot = 1, data.size do
-      local it = data.slots[slot]
-      entries[slot] = it and { it.link, it.count } or false
+  local existing = WRATHBAGS_DATA[realm][name]
+  if existing and existing.bags and not Cache.bankOpen then
+    for bag, entries in pairs(existing.bags) do
+      if isBankBag(bag) then
+        bags[bag] = entries
+      end
     end
-    bags[bag] = entries
+  end
+  for bag, data in pairs(Cache.live) do
+    if Cache.bankOpen or not isBankBag(bag) then
+      local entries = {}
+      for slot = 1, data.size do
+        local it = data.slots[slot]
+        entries[slot] = it and { it.link, it.count } or false
+      end
+      bags[bag] = entries
+    end
   end
 
   -- Resumen itemID -> cantidad total (para los conteos en tooltip de alts):
@@ -253,6 +310,9 @@ function Cache.GetCharModel(realm, name)
     end
     model[bag] = { size = size, slots = slots }
   end
+  if not model[Const.BANK_CONTAINER] then
+    model[Const.BANK_CONTAINER] = Cache.EmptyBankModel()[Const.BANK_CONTAINER]
+  end
   return model, rec.money, rec.class
 end
 
@@ -269,6 +329,18 @@ Events.On("BANKFRAME_OPENED", function()
   Cache.Persist()
   Events.Fire("BANK_OPENED")
   Events.Fire("CACHE_UPDATED")
+  Util.After(0, function()
+    if not Cache.bankOpen then return end
+    Cache.ScanAll()
+    Cache.Persist()
+    Events.Fire("CACHE_UPDATED")
+  end)
+  Util.After(0.2, function()
+    if not Cache.bankOpen then return end
+    Cache.ScanAll()
+    Cache.Persist()
+    Events.Fire("CACHE_UPDATED")
+  end)
 end)
 
 Events.On("BANKFRAME_CLOSED", function()

@@ -507,6 +507,7 @@ end
 
 function View:LayoutFlat(model, isLive, cols, order)
   local step = Const.SLOT_SIZE + Const.SLOT_GAP
+  local showEmpty = isLive or self.isBank
   local i = 0
   for _, bag in ipairs(order) do
     local data = model[bag]
@@ -516,7 +517,7 @@ function View:LayoutFlat(model, isLive, cols, order)
         -- En vivo mostramos las ranuras vacías (tu inventario). En vistas de
         -- solo lectura (otro personaje / banco de hermandad) las omitimos, para
         -- no pintar cientos de huecos y dejar el grid compacto.
-        if isLive or item then
+        if showEmpty or item then
           self:PlaceButton(item, isLive, bag, slot, i % cols, floor(i / cols), HEADER, step)
           i = i + 1
         end
@@ -533,12 +534,25 @@ function View:LayoutGrouped(model, isLive, cols, order)
   local step = Const.SLOT_SIZE + Const.SLOT_GAP
 
   local cats = {}
+  local empty = {}
   for _, e in ipairs(gatherItems(model, order)) do
     local _, _, _, _, _, itype, isub = GetItemInfo(e.item.link)
     e.subtype = isub or ""
     local key = ns.Categories.Assign(e.item) or itype or "Otros"
     cats[key] = cats[key] or {}
     tinsert(cats[key], e)
+  end
+  if isLive or self.isBank then
+    for _, bag in ipairs(order) do
+      local data = model[bag]
+      if data then
+        for slot = 1, data.size do
+          if not data.slots[slot] then
+            empty[#empty + 1] = { item = false, bag = bag, slot = slot }
+          end
+        end
+      end
+    end
   end
 
   local names, seen = {}, {}
@@ -588,6 +602,32 @@ function View:LayoutGrouped(model, isLive, cols, order)
     end
   end
 
+  if #empty > 0 then
+    local cat = "Espacios libres"
+    local isCollapsed = collapsed[cat]
+
+    local h = self:AcquireHeader()
+    h.cat = cat
+    h:ClearAllPoints()
+    h:SetPoint("TOPLEFT", self.frame, "TOPLEFT", PAD, -y)
+    h:SetWidth(rowWidth)
+    h.ind:SetTexture(isCollapsed
+      and "Interface\\Buttons\\UI-PlusButton-Up"
+      or "Interface\\Buttons\\UI-MinusButton-Up")
+    h.text:SetText(("%s  |cff808080(%d)|r"):format(cat, #empty))
+    if y > HEADER then h.div:Show() else h.div:Hide() end
+    y = y + SECTION_H
+
+    if isCollapsed then
+      y = y + SECTION_GAP
+    else
+      for k, e in ipairs(empty) do
+        self:PlaceButton(e.item, isLive, e.bag, e.slot, (k - 1) % cols, floor((k - 1) / cols), y, step)
+      end
+      y = y + ceil(#empty / cols) * step + SECTION_GAP
+    end
+  end
+
   local width = PAD * 2 + cols * step - Const.SLOT_GAP
   local height = y - SECTION_GAP + FOOTER
   local minH = HEADER + step + FOOTER
@@ -615,7 +655,7 @@ function View:Provider()
     if model then
       return model, money or 0, false, "Banco de " .. name, class, listOf(Const.BANK_BAG_IDS)
     end
-    return Cache.live, 0, false, "Banco de " .. name, select(2, UnitClass("player")), listOf(Const.BANK_BAG_IDS)
+    return Cache.EmptyBankModel(), 0, false, "Banco de " .. name, select(2, UnitClass("player")), listOf(Const.BANK_BAG_IDS)
   end
   if self.isGuild then
     if not self.viewChar or not self.viewChar.guild then

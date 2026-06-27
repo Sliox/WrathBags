@@ -267,31 +267,14 @@ function View:Build()
     local bankBtn = iconBank(f)
     bankBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -1)
     bankBtn:SetScript("OnClick", function()
-      if UI.bankView and UI.bankView.frame and UI.bankView.frame:IsShown() then
-        UI.bankView:Hide()
-      elseif ns.Bank and ns.Bank.AtBank and ns.Bank.AtBank() and UI.bankView then
-        UI.bankView:Show()
-      else
-        self:CycleChar()
-      end
+      UI.ToggleBank()
     end)
     firstTop = bankBtn
 
     local guildBtn = iconGuild(f)
     guildBtn:SetPoint("LEFT", bankBtn, "RIGHT", 0, 0)
     guildBtn:SetScript("OnClick", function()
-      if UI.guildView and UI.guildView.frame and UI.guildView.frame:IsShown() then
-        UI.guildView:Hide()
-        return
-      end
-      local guilds = Cache.GetGuildList()
-      if guilds[1] then
-        self.viewChar = { guild = guilds[1].key, name = guilds[1].name }
-        self.guildTab = nil
-        self:Refresh()
-      else
-        ns.Print("sin banco de hermandad cacheado")
-      end
+      UI.ToggleBankGuild()
     end)
 
     local allBtn = iconAllCharacters(f)
@@ -300,6 +283,24 @@ function View:Build()
 
     local modeBtn = iconMode(f)
     modeBtn:SetPoint("LEFT", allBtn, "RIGHT", 0, 0)
+    modeBtn:SetScript("OnClick", function()
+      ns.Config.db.grouped = not ns.Config.db.grouped
+      UI.Refresh()
+    end)
+    modeBtn:SetGrid(ns.Config.db.grouped)
+    f.modeBtn = modeBtn
+  elseif self.isBank then
+    local allBtn = iconAllCharacters(f)
+    allBtn:SetPoint("TOPLEFT", f, "TOPLEFT", 2, -1)
+    allBtn:SetScript("OnClick", function() self:CycleBankCharacter() end)
+    firstTop = allBtn
+
+    local guildBtn = iconGuild(f)
+    guildBtn:SetPoint("LEFT", allBtn, "RIGHT", 0, 0)
+    guildBtn:SetScript("OnClick", function() self:CycleBankGuild() end)
+
+    local modeBtn = iconMode(f)
+    modeBtn:SetPoint("LEFT", guildBtn, "RIGHT", 0, 0)
     modeBtn:SetScript("OnClick", function()
       ns.Config.db.grouped = not ns.Config.db.grouped
       UI.Refresh()
@@ -596,7 +597,25 @@ end
 -- model, money, isLive, label, class, order
 function View:Provider()
   if self.isBank then
-    return Cache.live, 0, true, self.title, nil, listOf(Const.BANK_BAG_IDS)
+    if self.viewChar and self.viewChar.guild then
+      local model, order, label, tabInfo = Cache.GetGuildModel(self.viewChar.guild)
+      if not model then self.viewChar = nil; return self:Provider() end
+      return model, 0, false, "Banco de hermandad: " .. (label or self.viewChar.name or "Hermandad"), nil, order, tabInfo
+    end
+    if self.viewChar and self.viewChar.realm and self.viewChar.name then
+      local model, money, class = Cache.GetCharModel(self.viewChar.realm, self.viewChar.name)
+      if not model then self.viewChar = nil; return self:Provider() end
+      return model, money or 0, false, "Banco de " .. self.viewChar.name, class, listOf(Const.BANK_BAG_IDS)
+    end
+    if Cache.bankOpen then
+      return Cache.live, 0, true, "Banco de " .. UnitName("player"), select(2, UnitClass("player")), listOf(Const.BANK_BAG_IDS)
+    end
+    local realm, name = GetRealmName(), UnitName("player")
+    local model, money, class = Cache.GetCharModel(realm, name)
+    if model then
+      return model, money or 0, false, "Banco de " .. name, class, listOf(Const.BANK_BAG_IDS)
+    end
+    return Cache.live, 0, false, "Banco de " .. name, select(2, UnitClass("player")), listOf(Const.BANK_BAG_IDS)
   end
   if self.isGuild then
     if not self.viewChar or not self.viewChar.guild then
@@ -714,7 +733,7 @@ function View:Refresh()
   end
 
   if self.isBank then
-    f.titleFS:SetText("Banco")
+    f.titleFS:SetText(classColored(label, class))
   elseif self.isGuild then
     f.titleFS:SetText(label or self.title)
   else
@@ -786,17 +805,12 @@ end
 function View:CycleChar()
   local seq = { false }
   for _, c in ipairs(Cache.GetCharList()) do seq[#seq + 1] = c end
-  for _, g in ipairs(Cache.GetGuildList()) do
-    seq[#seq + 1] = { guild = g.key, name = g.name }
-  end
 
   local v = self.viewChar
   local cur = 1
   for idx, c in ipairs(seq) do
     if c == false then
       if not v then cur = idx; break end
-    elseif c.guild then
-      if v and v.guild == c.guild then cur = idx; break end
     elseif v and not v.guild and v.realm == c.realm and v.name == c.name then
       cur = idx; break
     end
@@ -804,6 +818,42 @@ function View:CycleChar()
 
   local nxt = seq[(cur % #seq) + 1]
   self.viewChar = nxt or nil
+  self:Refresh()
+end
+
+function View:CycleBankCharacter()
+  local seq = { false }
+  for _, c in ipairs(Cache.GetCharList()) do seq[#seq + 1] = c end
+  local v = self.viewChar
+  local cur = 1
+  for idx, c in ipairs(seq) do
+    if c == false then
+      if not v or v.guild then cur = idx; break end
+    elseif v and not v.guild and v.realm == c.realm and v.name == c.name then
+      cur = idx; break
+    end
+  end
+  self.viewChar = seq[(cur % #seq) + 1] or nil
+  self.guildTab = nil
+  self:Refresh()
+end
+
+function View:CycleBankGuild()
+  local guilds = Cache.GetGuildList()
+  if #guilds == 0 then
+    ns.Print("sin banco de hermandad cacheado")
+    return
+  end
+  local cur = 0
+  for idx, g in ipairs(guilds) do
+    if self.viewChar and self.viewChar.guild == g.key then
+      cur = idx
+      break
+    end
+  end
+  local g = guilds[(cur % #guilds) + 1]
+  self.viewChar = { guild = g.key, name = g.name }
+  self.guildTab = nil
   self:Refresh()
 end
 
@@ -839,6 +889,33 @@ end
 function UI.Toggle() bagView:Toggle() end
 function UI.CycleChar() bagView:CycleChar() end
 
+function UI.ToggleBank()
+  if not bankView.frame then bankView.frame = bankView:Build() end
+  if bankView.frame:IsShown() and not (bankView.viewChar and bankView.viewChar.guild) then
+    bankView:Hide()
+  else
+    bankView.viewChar = nil
+    bankView.guildTab = nil
+    bankView:Show()
+  end
+end
+
+function UI.ToggleBankGuild()
+  if not bankView.frame then bankView.frame = bankView:Build() end
+  local guilds = Cache.GetGuildList()
+  if #guilds == 0 then
+    ns.Print("sin banco de hermandad cacheado")
+    return
+  end
+  if bankView.frame:IsShown() and bankView.viewChar and bankView.viewChar.guild then
+    bankView:Hide()
+  else
+    bankView.viewChar = { guild = guilds[1].key, name = guilds[1].name }
+    bankView.guildTab = nil
+    bankView:Show()
+  end
+end
+
 function UI.Refresh()
   bagView:Refresh()
   bankView:Refresh()
@@ -858,33 +935,6 @@ function UI.ApplyScale()
   if guildView.frame then guildView.frame:SetScale(s) end
 end
 
--- Coloca la ventana secundaria (banco/gremio) junto a la mochila. Si nadie ha
--- movido nada, centra el par; si moviste la mochila, pega la secundaria a su
--- izquierda; si moviste la secundaria, respeta su sitio.
-local function arrangePair(secondary, secKey)
-  if ns.Config.db[secKey] then return end
-  local sec, bag = secondary.frame, bagView.frame
-  if not (sec and bag) then return end
-  local gap = 10
-  if ns.Config.db.point then
-    sec:ClearAllPoints()
-    sec:SetPoint("TOPRIGHT", bag, "TOPLEFT", -gap, 0)
-  else
-    bag:ClearAllPoints()
-    bag:SetPoint("CENTER", UIParent, "CENTER", (sec:GetWidth() + gap) / 2, 0)
-    sec:ClearAllPoints()
-    sec:SetPoint("TOPRIGHT", bag, "TOPLEFT", -gap, 0)
-  end
-end
-
--- Al cerrar la secundaria, vuelve a centrar la mochila si no la has fijado.
-local function recenterBags()
-  if not ns.Config.db.point and bagView.frame then
-    bagView.frame:ClearAllPoints()
-    bagView.frame:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
-  end
-end
-
 ----------------------------------------------------------------------
 -- Eventos
 ----------------------------------------------------------------------
@@ -896,14 +946,13 @@ Events.On("MONEY_CHANGED", function()
 end)
 
 Events.On("BANK_OPENED", function()
-  bagView:Show()       -- abrir el banco también muestra la mochila (como Blizzard)
+  bankView.viewChar = nil
+  bankView.guildTab = nil
   bankView:Show()
-  arrangePair(bankView, "bankPoint")
 end)
 Events.On("BANK_CLOSED", function()
   bankView:Hide()
-  recenterBags()
-  bagView:Refresh()    -- oculta los botones de depósito
+  bagView:Refresh()
 end)
 Events.On("MERCHANT_SHOW", UI.Refresh)
 Events.On("MERCHANT_CLOSED", UI.Refresh)
@@ -911,18 +960,16 @@ Events.On("MERCHANT_CLOSED", UI.Refresh)
 -- Al abrir el banco de hermandad, mostrar su vista (con pestañas) en la ventana
 -- de la mochila; al cerrarlo, volver al inventario vivo.
 Events.On("GUILD_BANK_OPENED", function(_, key, name)
-  -- Mostrar tu mochila Y la del banco de hermandad (ventana propia), lado a lado.
-  bagView:Show()
-  if not guildView.frame then guildView.frame = guildView:Build() end
-  guildView.viewChar = { guild = key, name = name }
-  guildView.guildTab = nil
-  guildView.frame:Show()
-  guildView:Refresh()
-  arrangePair(guildView, "guildPoint")
+  if not bankView.frame then bankView.frame = bankView:Build() end
+  bankView.viewChar = { guild = key, name = name }
+  bankView.guildTab = nil
+  bankView.frame:Show()
+  bankView:Refresh()
 end)
 Events.On("GUILD_BANK_CLOSED", function()
-  guildView:Hide()
-  recenterBags()
+  if bankView.viewChar and bankView.viewChar.guild then
+    bankView:Hide()
+  end
 end)
 
 Events.On("PLAYER_REGEN_ENABLED", function()
